@@ -1,0 +1,67 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap');
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-base:         #080c14;
+  --bg-primary:      #0d1117;
+  --bg-surface:      #131820;
+  --bg-panel:        #161d2a;
+  --bg-elevated:     #1c2438;
+  --bg-hover:        #222d44;
+
+  --accent:          #4A7CF6;
+  --accent-dim:      rgba(74,124,246,0.15);
+  --accent-glow:     rgba(74,124,246,0.3);
+
+  --seg-candidate:    #F59E0B;
+  --seg-candidate-bg: rgba(245,158,11,0.12);
+  --seg-candidate-bd: rgba(245,158,11,0.6);
+  --seg-selected:     #10B981;
+  --seg-selected-bg:  rgba(16,185,129,0.12);
+  --seg-selected-bd:  rgba(16,185,129,0.6);
+
+  --text-1: #f0f4ff;
+  --text-2: #8892a4;
+  --text-3: #4a5568;
+  --text-mono: #c8d3e8;
+
+  --bd-1: #1c2438;
+  --bd-2: #252f42;
+  --bd-3: #2e3a52;
+
+  --red:    #ef4444;
+  --red-bg: rgba(239,68,68,0.1);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+}
+
+html, body, #root {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-1);
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input {
+  font-family: inherit;
+}
+
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--bd-2); border-radius: 2px; }
