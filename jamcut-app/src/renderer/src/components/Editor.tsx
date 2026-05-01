@@ -38,6 +38,8 @@ export default function Editor({ project, onProjectChange }: Props) {
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(project.waveformData?.duration ?? 0)
   const [playbackRate, setPlaybackRate] = useState(1)
+  const [volume, setVolume] = useState(1)
+  const [isMuted, setIsMuted] = useState(false)
 
   // In-point scratch state (while user is marking a new segment)
   const [pendingIn, setPendingIn] = useState<number | null>(null)
@@ -58,6 +60,26 @@ export default function Editor({ project, onProjectChange }: Props) {
   useEffect(() => {
     return () => { removeAnalysisProgressRef.current?.() }
   }, [])
+
+  // 반복 재생 상태
+  const [loopSegmentId, setLoopSegmentId] = useState<string | null>(null)
+  const loopSegmentRef = useRef<Segment | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; segmentId: string } | null>(null)
+
+  // loopSegmentRef를 항상 최신 상태로 유지 (timeupdate 클로저에서 안전하게 읽기 위해)
+  useEffect(() => {
+    loopSegmentRef.current = loopSegmentId
+      ? project.segments.find(s => s.id === loopSegmentId) ?? null
+      : null
+  }, [loopSegmentId, project.segments])
+
+  // 컨텍스트 메뉴 외부 클릭 시 닫기
+  useEffect(() => {
+    if (!contextMenu) return
+    const handler = () => setContextMenu(null)
+    document.addEventListener('click', handler)
+    return () => document.removeEventListener('click', handler)
+  }, [contextMenu])
 
   // ── auto-save debounce ────────────────────────────────────────────────────
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
@@ -84,7 +106,14 @@ export default function Editor({ project, onProjectChange }: Props) {
     const v = videoRef.current
     if (!v) return
 
-    const onTimeUpdate = () => setCurrentTime(v.currentTime)
+    const onTimeUpdate = () => {
+      const t = v.currentTime
+      setCurrentTime(t)
+      const loop = loopSegmentRef.current
+      if (loop && loop.end > 0 && t >= loop.end) {
+        v.currentTime = loop.start
+      }
+    }
     const onDurationChange = () => {
       if (isFinite(v.duration)) setDuration(v.duration)
     }
@@ -109,6 +138,23 @@ export default function Editor({ project, onProjectChange }: Props) {
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = playbackRate
   }, [playbackRate])
+
+  // ── volume ────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    v.volume = isMuted ? 0 : volume
+  }, [volume, isMuted])
+
+  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = Number(e.target.value)
+    setVolume(v)
+    if (v > 0) setIsMuted(false)
+  }, [])
+
+  const toggleMute = useCallback(() => {
+    setIsMuted(prev => !prev)
+  }, [])
 
   // ── segment helpers ───────────────────────────────────────────────────────
   const uid = useId()
@@ -140,6 +186,7 @@ export default function Editor({ project, onProjectChange }: Props) {
       segments: project.segments.filter(s => s.id !== id)
     })
     setSelectedId(prev => prev === id ? null : prev)
+    setLoopSegmentId(prev => prev === id ? null : prev)
   }, [project, handleProjectChange])
 
   const updateSegment = useCallback((updated: Segment) => {
@@ -237,6 +284,7 @@ export default function Editor({ project, onProjectChange }: Props) {
         case 'Escape':
           e.preventDefault()
           setPendingIn(null)
+          setLoopSegmentId(null)
           break
         case 'Delete':
         case 'Backspace':
@@ -468,6 +516,22 @@ export default function Editor({ project, onProjectChange }: Props) {
                 onClick={() => setPlaybackRate(r => r < 2 ? +(r + 0.25).toFixed(2) : r)}
               >+</button>
             </div>
+
+            <div className={styles.volumeControl}>
+              <button className={styles.muteButton} onClick={toggleMute} title="음소거">
+                {isMuted || volume === 0 ? '🔇' : volume < 0.5 ? '🔉' : '🔊'}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isMuted ? 0 : volume}
+                onChange={handleVolumeChange}
+                className={styles.volumeSlider}
+                aria-label="Volume"
+              />
+            </div>
           </div>
         </div>
 
@@ -518,12 +582,17 @@ export default function Editor({ project, onProjectChange }: Props) {
                     : seg.exportSelected
                       ? styles.segBlockSelected
                       : styles.segBlockManual
-                } ${seg.id === selectedId ? styles.segBlockActive : ''}`}
+                } ${seg.id === selectedId ? styles.segBlockActive : ''} ${seg.id === loopSegmentId ? styles.segBlockLoop : ''}`}
                 style={{ left: `${left}%`, width: `${width}%` }}
                 onClick={e => {
                   e.stopPropagation()
                   setSelectedId(seg.id)
                   seekTo(seg.start)
+                }}
+                onContextMenu={e => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setContextMenu({ x: e.clientX, y: e.clientY, segmentId: seg.id })
                 }}
               />
             )
@@ -562,6 +631,42 @@ export default function Editor({ project, onProjectChange }: Props) {
           sourceVideo={project.sourceVideo}
           onClose={() => setShowExport(false)}
         />
+      )}
+
+      {/* ── Segment Context Menu ── */}
+      {contextMenu && (
+        <div
+          className={styles.contextMenu}
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={e => e.stopPropagation()}
+        >
+          {loopSegmentId === contextMenu.segmentId ? (
+            <button
+              className={styles.contextMenuItem}
+              data-testid="loop-stop-btn"
+              onClick={() => { setLoopSegmentId(null); setContextMenu(null) }}
+            >
+              ■ 반복 중지
+            </button>
+          ) : (
+            <button
+              className={styles.contextMenuItem}
+              data-testid="loop-start-btn"
+              onClick={() => {
+                const seg = project.segments.find(s => s.id === contextMenu.segmentId)
+                if (seg) {
+                  setLoopSegmentId(seg.id)
+                  setSelectedId(seg.id)
+                  seekTo(seg.start)
+                  videoRef.current?.play()
+                }
+                setContextMenu(null)
+              }}
+            >
+              ↺ 반복 재생
+            </button>
+          )}
+        </div>
       )}
 
       {/* ── Dev Log Modal ── */}

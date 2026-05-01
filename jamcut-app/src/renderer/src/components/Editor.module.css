@@ -384,6 +384,30 @@
   justify-content: center;
 }
 
+.volumeControl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.muteButton {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 15px;
+  padding: 0;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+}
+
+.volumeSlider {
+  width: 72px;
+  accent-color: var(--seg-selected, #6366f1);
+  cursor: pointer;
+}
+
 .rateBtn:hover { border-color: var(--accent); color: var(--accent); }
 
 .rateVal {
@@ -576,6 +600,46 @@
 .segBlockActive {
   background: rgba(16,185,129,0.25) !important;
   border-color: var(--seg-selected) !important;
+}
+
+.segBlockLoop {
+  outline: 2px solid rgba(16,185,129,0.9);
+  outline-offset: -1px;
+  animation: loopPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes loopPulse {
+  0%, 100% { outline-color: rgba(16,185,129,0.9); }
+  50%       { outline-color: rgba(16,185,129,0.25); }
+}
+
+/* ── Segment Context Menu ─────────────────────────────────────────────────── */
+.contextMenu {
+  position: fixed;
+  background: var(--bg-panel);
+  border: 1px solid var(--bd-2);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  z-index: 200;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  min-width: 120px;
+}
+
+.contextMenuItem {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text-1);
+  cursor: pointer;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+}
+
+.contextMenuItem:hover {
+  background: var(--bg-elevated);
 }
 
 .inPointMarker {
