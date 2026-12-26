@@ -4,6 +4,7 @@ import { spawn } from 'child_process'
 import * as fs from 'fs'
 import ffmpegStaticPath from 'ffmpeg-static'
 import { buildOutputPaths, isSamePath, suggestExportPath } from './export-utils'
+import { findMediaArg, MEDIA_EXTENSIONS } from './launch-file'
 import iconPath from '../../resources/icon.png?asset'
 
 // In packaged builds, ffmpeg-static resolves to a path inside app.asar where
@@ -46,17 +47,20 @@ function createWindow(): BrowserWindow {
 }
 
 // ── Application Menu ─────────────────────────────────────────────────────
+/** 내보내는 중이면 안내 창을 띄우고 true를 돌려준다. */
+async function blockedByExport(win: BrowserWindow): Promise<boolean> {
+  if (!exportRunning) return false
+  await dialog.showMessageBox(win, {
+    type: 'info',
+    message: '내보내기가 진행 중입니다',
+    detail: '내보내기를 마치거나 취소한 뒤 다시 열어 주세요.'
+  })
+  return true
+}
+
 async function requestNewProject(): Promise<void> {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  if (!win) return
-  if (exportRunning) {
-    await dialog.showMessageBox(win, {
-      type: 'info',
-      message: '내보내기가 진행 중입니다',
-      detail: '내보내기를 마치거나 취소한 뒤 새 프로젝트를 시작해 주세요.'
-    })
-    return
-  }
+  if (!win || await blockedByExport(win)) return
   win.webContents.send('menu:newProject')
 }
 
@@ -78,7 +82,35 @@ function createMenu(): void {
   ]))
 }
 
+// ── Open from Explorer ──────────────────────────────────────────────────
+// 탐색기 우클릭 "JamCut으로 열기"는 파일 경로를 실행 인자로 넘긴다.
+// renderer가 준비되면 file:takePending으로 가져간다.
+let pendingFile = findMediaArg(process.argv, fs.existsSync)
+
+ipcMain.handle('file:takePending', () => {
+  const file = pendingFile
+  pendingFile = null
+  return file
+})
+
+// 이미 실행 중이면 새 창을 띄우지 않고 기존 창에서 연다
+const isPrimaryInstance = app.requestSingleInstanceLock()
+if (!isPrimaryInstance) app.quit()
+
+app.on('second-instance', async (_event, argv) => {
+  const win = BrowserWindow.getAllWindows()[0]
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+
+  const file = findMediaArg(argv, fs.existsSync)
+  if (!file || await blockedByExport(win)) return
+  pendingFile = file
+  win.webContents.send('file:pending')
+})
+
 app.whenReady().then(() => {
+  if (!isPrimaryInstance) return
   createMenu()
   createWindow()
   app.on('activate', () => {
@@ -97,7 +129,7 @@ ipcMain.handle('dialog:openVideo', async (event) => {
   const result = await dialog.showOpenDialog(win, {
     title: '영상·음원 파일 열기',
     filters: [
-      { name: '영상·음원 파일', extensions: ['mp4', 'mov', 'avi', 'mkv', 'mp3', 'wav'] }
+      { name: '영상·음원 파일', extensions: MEDIA_EXTENSIONS }
     ],
     properties: ['openFile']
   })

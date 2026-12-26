@@ -6,8 +6,9 @@ import Editor from './components/Editor'
 
 type AppState =
   | { view: 'empty' }
-  | { view: 'processing'; status: ProcessingStatus; videoPath: string; segments: Segment[] }
-  | { view: 'editor'; project: Project }
+  | { view: 'processing'; status: ProcessingStatus; videoPath: string; segments: Segment[]; openId: number }
+  // openId: 연 횟수마다 다른 값. Editor의 key로 써서 이전 곡의 편집 상태가 넘어오지 않게 한다
+  | { view: 'editor'; project: Project; openId: number }
 
 export default function App() {
   const [state, setState] = useState<AppState>({ view: 'empty' })
@@ -38,7 +39,7 @@ export default function App() {
     }
 
     const requestId = ++openRequestRef.current
-    setState({ view: 'processing', videoPath, segments, status: { stage: 'waveform', pct: 0 } })
+    setState({ view: 'processing', videoPath, segments, openId: requestId, status: { stage: 'waveform', pct: 0 } })
 
     // Step 2: Extract waveform
     const removeProgress = api.onWaveformProgress((pct: number) => {
@@ -60,6 +61,7 @@ export default function App() {
         view: 'processing',
         videoPath,
         segments,
+        openId: requestId,
         status: { stage: 'error', message: result.error }
       })
       return
@@ -77,7 +79,7 @@ export default function App() {
       workspacePath
     }
 
-    setState({ view: 'editor', project })
+    setState({ view: 'editor', project, openId: requestId })
   }, [])
 
   const handlePickFile = useCallback(async (droppedPath?: string) => {
@@ -95,6 +97,17 @@ export default function App() {
     const api = (window as any).jamcut
     return api.onNewProject(() => { handlePickFile() })
   }, [handlePickFile])
+
+  // 탐색기 우클릭 → JamCut으로 열기: 시작할 때, 그리고 실행 중 새 파일이 들어올 때 연다
+  useEffect(() => {
+    const api = (window as any).jamcut
+    const openPending = async () => {
+      const path = await api.takePendingFile()
+      if (path) handleOpenVideo(path)
+    }
+    openPending()
+    return api.onPendingFile(openPending)
+  }, [handleOpenVideo])
 
   const handleOpenProject = useCallback(async () => {
     const api = (window as any).jamcut
@@ -115,7 +128,7 @@ export default function App() {
       segments: p.segments,
       workspacePath: p.workspacePath
     }
-    setState({ view: 'editor', project })
+    setState({ view: 'editor', project, openId: ++openRequestRef.current })
   }, [])
 
   if (state.view === 'empty') {
@@ -130,6 +143,7 @@ export default function App() {
           // Open editor with no waveform yet
           setState({
             view: 'editor',
+            openId: state.openId,
             project: {
               version: 1,
               sourceVideo: state.videoPath,
@@ -145,8 +159,9 @@ export default function App() {
 
   return (
     <Editor
+      key={state.openId}
       project={state.project}
-      onProjectChange={(project) => setState({ view: 'editor', project })}
+      onProjectChange={(project) => setState({ view: 'editor', project, openId: state.openId })}
     />
   )
 }

@@ -50,12 +50,16 @@ test('이어서 열기 → 이전 구간 복원, 새 구간 id가 기존과 겹�
   await expect(items).toHaveCount(2)
 
   // 새 구간을 만들어 이 세션이 쓰는 id 형식을 알아낸 뒤, 그 id가 저장된 상태로 다시 연다
-  const addSegment = async () => {
-    await page.keyboard.press('i')
-    await page.getByTestId('waveform-canvas').click({ position: { x: 600, y: 20 } })
+  const addSegment = async (x: number) => {
+    // 편집 화면이 뜬 직후에는 단축키 리스너가 아직 없을 수 있어, 시작점이 찍힐 때까지 누른다
+    await expect(async () => {
+      await page.keyboard.press('i')
+      expect(await page.locator('[class*="inPointMarker"]').count()).toBe(1)
+    }).toPass()
+    await page.getByTestId('waveform-canvas').click({ position: { x, y: 20 } })
     await page.keyboard.press('o')
   }
-  await addSegment()
+  await addSegment(600)
   await expect(items).toHaveCount(3)
   const read = (): string[] =>
     JSON.parse(readFileSync(projectJson, 'utf-8')).segments.map((s: { id: string }) => s.id)
@@ -65,7 +69,7 @@ test('이어서 열기 → 이전 구간 복원, 새 구간 id가 기존과 겹�
   await page.reload()
   await new EmptyScreenPage(page).clickDropzone()
   await expect(items).toHaveCount(3)
-  await addSegment()
+  await addSegment(900) // 앞서 만든 구간(0~600px) 바깥
   await expect(items).toHaveCount(4)
   await expect.poll(() => read().length).toBe(4)
   expect(read()).toContain(used[0])

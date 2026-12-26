@@ -13,6 +13,14 @@ contextBridge.exposeInMainWorld('jamcut', {
     return () => ipcRenderer.removeListener('menu:newProject', handler)
   },
 
+  // 탐색기에서 "JamCut으로 열기"로 넘어온 파일
+  takePendingFile: () => ipcRenderer.invoke('file:takePending'),
+  onPendingFile: (cb: () => void) => {
+    const handler = () => cb()
+    ipcRenderer.on('file:pending', handler)
+    return () => ipcRenderer.removeListener('file:pending', handler)
+  },
+
   // Waveform extraction
   extractWaveform: (videoPath: string, workspacePath?: string) =>
     ipcRenderer.invoke('waveform:extract', videoPath, workspacePath),
@@ -66,6 +74,8 @@ export type JamCutAPI = {
   openVideo: () => Promise<string | null>
   openProject: () => Promise<string | null>
   onNewProject: (cb: () => void) => () => void
+  takePendingFile: () => Promise<string | null>
+  onPendingFile: (cb: () => void) => () => void
   extractWaveform: (videoPath: string, workspacePath?: string) => Promise<
     { sampleRate: number; duration: number; samples: number[] } |
     { error: string }
