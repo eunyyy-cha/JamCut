@@ -28,6 +28,10 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(hi, v))
 }
 
+// 창 가장자리에서 우클릭해도 메뉴가 잘리지 않도록 확보할 크기 (px)
+const CONTEXT_MENU_WIDTH = 130
+const CONTEXT_MENU_HEIGHT = 90
+
 // ── Editor ───────────────────────────────────────────────────────────────────
 
 export default function Editor({ project, onProjectChange }: Props) {
@@ -47,7 +51,8 @@ export default function Editor({ project, onProjectChange }: Props) {
   // Which segment is selected in the list
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const [showExport, setShowExport] = useState(false)
+  // 내보내기 모달 대상 구간 (null이면 모달 닫힘)
+  const [exportTargets, setExportTargets] = useState<Segment[] | null>(null)
   const [showLogs, setShowLogs] = useState(false)
   const [logEntries, setLogEntries] = useState<Array<{ timestamp: string; command: string; stderr: string; exitCode: number | null }>>([])
 
@@ -56,9 +61,14 @@ export default function Editor({ project, onProjectChange }: Props) {
   const [analysisPct, setAnalysisPct] = useState(0)
   const removeAnalysisProgressRef = useRef<(() => void) | null>(null)
 
-  // unmount 시 progress 구독 해제
+  // unmount 시 progress 구독 해제 + 늦게 도착한 분석 결과 무시
+  const mountedRef = useRef(false)
   useEffect(() => {
-    return () => { removeAnalysisProgressRef.current?.() }
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      removeAnalysisProgressRef.current?.()
+    }
   }, [])
 
   // 반복 재생 상태
@@ -159,7 +169,14 @@ export default function Editor({ project, onProjectChange }: Props) {
   // ── segment helpers ───────────────────────────────────────────────────────
   const uid = useId()
   const uidCounter = useRef(0)
-  const nextId = () => `${uid}-${++uidCounter.current}`
+  // 불러온 구간의 id는 이전 세션의 useId 값과 같을 수 있으므로 겹치면 건너뛴다
+  const nextId = () => {
+    let id: string
+    do {
+      id = `${uid}-${++uidCounter.current}`
+    } while (project.segments.some(s => s.id === id))
+    return id
+  }
 
   const addSegment = useCallback((start: number, end: number) => {
     if (isSegmentTooShort(start, end)) return
@@ -211,6 +228,8 @@ export default function Editor({ project, onProjectChange }: Props) {
     const result = await api.detectSegments(videoPath)
 
     removeProgress()
+    // 분석 중 새 프로젝트로 넘어갔으면 이전 프로젝트로 화면이 되돌아가지 않게 한다
+    if (!mountedRef.current) return
     removeAnalysisProgressRef.current = null
     setAnalyzing(false)
 
@@ -382,7 +401,7 @@ export default function Editor({ project, onProjectChange }: Props) {
           <button
             className={styles.exportBtn}
             data-testid="export-btn"
-            onClick={() => setShowExport(true)}
+            onClick={() => setExportTargets(project.segments.filter(s => s.exportSelected))}
             disabled={exportCount === 0}
           >
             내보내기 ({exportCount})
@@ -576,6 +595,7 @@ export default function Editor({ project, onProjectChange }: Props) {
             return (
               <div
                 key={seg.id}
+                data-testid="segment-block"
                 className={`${styles.segBlock} ${
                   seg.source === 'auto' && !seg.exportSelected
                     ? styles.segBlockCandidate
@@ -625,11 +645,11 @@ export default function Editor({ project, onProjectChange }: Props) {
       </div>
 
       {/* ── Export Modal ── */}
-      {showExport && (
+      {exportTargets && (
         <ExportModal
-          segments={project.segments.filter(s => s.exportSelected)}
+          segments={exportTargets}
           sourceVideo={project.sourceVideo}
-          onClose={() => setShowExport(false)}
+          onClose={() => setExportTargets(null)}
         />
       )}
 
@@ -637,7 +657,10 @@ export default function Editor({ project, onProjectChange }: Props) {
       {contextMenu && (
         <div
           className={styles.contextMenu}
-          style={{ left: contextMenu.x, top: contextMenu.y }}
+          style={{
+            left: Math.min(contextMenu.x, window.innerWidth - CONTEXT_MENU_WIDTH),
+            top: Math.min(contextMenu.y, window.innerHeight - CONTEXT_MENU_HEIGHT)
+          }}
           onClick={e => e.stopPropagation()}
         >
           {loopSegmentId === contextMenu.segmentId ? (
@@ -666,6 +689,20 @@ export default function Editor({ project, onProjectChange }: Props) {
               ↺ 반복 재생
             </button>
           )}
+          <button
+            className={styles.contextMenuItem}
+            data-testid="segment-export-btn"
+            onClick={() => {
+              const seg = project.segments.find(s => s.id === contextMenu.segmentId)
+              if (seg) {
+                setSelectedId(seg.id)
+                setExportTargets([seg])
+              }
+              setContextMenu(null)
+            }}
+          >
+            ↓ 내보내기
+          </button>
         </div>
       )}
 

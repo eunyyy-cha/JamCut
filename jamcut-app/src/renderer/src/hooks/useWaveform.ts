@@ -50,6 +50,9 @@ export function useWaveform(canvasRef: React.RefObject<HTMLCanvasElement | null>
     // How many samples per pixel
     const samplesPerPx = totalSamples / W
 
+    // Gain: 합주 녹음은 피크가 1.0보다 한참 낮아서 시각적으로 묻힘 — 부스트 후 클램프
+    const GAIN = 3.5
+
     for (let px = 0; px < W; px++) {
       const startI = Math.floor(px * samplesPerPx)
       const endI = Math.min(totalSamples - 1, Math.floor((px + 1) * samplesPerPx))
@@ -61,7 +64,7 @@ export function useWaveform(canvasRef: React.RefObject<HTMLCanvasElement | null>
         if (v > max) max = v
       }
 
-      const amp = Math.max(0.01, max)
+      const amp = Math.min(1, Math.max(0.01, max * GAIN))
       const barH = Math.max(1, amp * H * 0.88)
 
       const pct = px / W

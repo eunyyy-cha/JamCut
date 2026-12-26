@@ -1,20 +1,21 @@
-import { useState, useCallback } from 'react'
-import type { Project, ProcessingStatus, WaveformData } from './types'
+import { useState, useCallback, useEffect, useRef } from 'react'
+import type { Project, ProcessingStatus, Segment, WaveformData } from './types'
 import EmptyScreen from './components/EmptyScreen'
 import ProcessingScreen from './components/ProcessingScreen'
 import Editor from './components/Editor'
 
 type AppState =
   | { view: 'empty' }
-  | { view: 'processing'; status: ProcessingStatus; videoPath: string }
+  | { view: 'processing'; status: ProcessingStatus; videoPath: string; segments: Segment[] }
   | { view: 'editor'; project: Project }
 
 export default function App() {
   const [state, setState] = useState<AppState>({ view: 'empty' })
 
-  const handleOpenVideo = useCallback(async (videoPath: string) => {
-    setState({ view: 'processing', videoPath, status: { stage: 'waveform', pct: 0 } })
+  // 가장 최근에 연 영상만 화면에 반영한다 (추출 도중 다른 영상을 열면 이전 결과는 버림)
+  const openRequestRef = useRef(0)
 
+  const handleOpenVideo = useCallback(async (videoPath: string) => {
     const api = (window as any).jamcut
 
     // Step 1: Create workspace (.bandcut/ directory)
@@ -24,8 +25,24 @@ export default function App() {
       workspacePath = createResult.workspacePath
     }
 
+    // 이전에 작업한 구간이 있으면 이어서 열지 묻는다. 취소하면 현재 화면을 유지한다.
+    let segments: Segment[] = []
+    const saved = createResult.saved
+    if (saved) {
+      const choice = await api.confirmResume({
+        sourceName: saved.sourceName,
+        segmentCount: saved.segments.length
+      })
+      if (choice === 'cancel') return
+      if (choice === 'resume') segments = saved.segments
+    }
+
+    const requestId = ++openRequestRef.current
+    setState({ view: 'processing', videoPath, segments, status: { stage: 'waveform', pct: 0 } })
+
     // Step 2: Extract waveform
     const removeProgress = api.onWaveformProgress((pct: number) => {
+      if (requestId !== openRequestRef.current) return
       setState(prev =>
         prev.view === 'processing'
           ? { ...prev, status: { stage: 'waveform', pct } }
@@ -36,11 +53,13 @@ export default function App() {
     const startMs = Date.now()
     const result = await api.extractWaveform(videoPath, workspacePath ?? undefined)
     removeProgress()
+    if (requestId !== openRequestRef.current) return
 
     if ('error' in result) {
       setState({
         view: 'processing',
         videoPath,
+        segments,
         status: { stage: 'error', message: result.error }
       })
       return
@@ -54,7 +73,7 @@ export default function App() {
       version: 1,
       sourceVideo: videoPath,
       waveformData: waveform,
-      segments: [],
+      segments,
       workspacePath
     }
 
@@ -70,6 +89,12 @@ export default function App() {
     const path = await api.openVideo()
     if (path) handleOpenVideo(path)
   }, [handleOpenVideo])
+
+  // 메뉴 File → 새 프로젝트 시작: 파일 선택을 취소하면 현재 화면을 유지한다
+  useEffect(() => {
+    const api = (window as any).jamcut
+    return api.onNewProject(() => { handlePickFile() })
+  }, [handlePickFile])
 
   const handleOpenProject = useCallback(async () => {
     const api = (window as any).jamcut
@@ -109,7 +134,7 @@ export default function App() {
               version: 1,
               sourceVideo: state.videoPath,
               waveformData: null,
-              segments: [],
+              segments: state.segments,
               workspacePath: null
             }
           })

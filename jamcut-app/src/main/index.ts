@@ -1,8 +1,17 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron'
-import { join, dirname, basename, extname } from 'path'
+import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
+import { join, dirname, basename, extname, sep } from 'path'
 import { spawn } from 'child_process'
 import * as fs from 'fs'
-import ffmpegPath from 'ffmpeg-static'
+import ffmpegStaticPath from 'ffmpeg-static'
+import { buildOutputPaths, isSamePath, suggestExportPath } from './export-utils'
+import iconPath from '../../resources/icon.png?asset'
+
+// In packaged builds, ffmpeg-static resolves to a path inside app.asar where
+// binaries cannot be executed. asarUnpack ships the binary to app.asar.unpacked,
+// so the real executable lives at the same path with that substitution.
+const ffmpegPath = ffmpegStaticPath
+  ? ffmpegStaticPath.replace(`app.asar${sep}`, `app.asar.unpacked${sep}`)
+  : null
 
 // ── Window ──────────────────────────────────────────────────────────────
 function createWindow(): BrowserWindow {
@@ -12,6 +21,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1200,
     minHeight: 700,
     backgroundColor: '#0d1117',
+    icon: iconPath,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -35,7 +45,41 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+// ── Application Menu ─────────────────────────────────────────────────────
+async function requestNewProject(): Promise<void> {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (!win) return
+  if (exportRunning) {
+    await dialog.showMessageBox(win, {
+      type: 'info',
+      message: '내보내기가 진행 중입니다',
+      detail: '내보내기를 마치거나 취소한 뒤 새 프로젝트를 시작해 주세요.'
+    })
+    return
+  }
+  win.webContents.send('menu:newProject')
+}
+
+function createMenu(): void {
+  const isMac = process.platform === 'darwin'
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { id: 'new-project', label: '새 프로젝트 시작', accelerator: 'CmdOrCtrl+N', click: requestNewProject },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit' }
+      ]
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' }
+  ]))
+}
+
 app.whenReady().then(() => {
+  createMenu()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -47,11 +91,13 @@ app.on('window-all-closed', () => {
 })
 
 // ── IPC: File Open ───────────────────────────────────────────────────────
-ipcMain.handle('dialog:openVideo', async () => {
-  const result = await dialog.showOpenDialog({
-    title: '영상 파일 열기',
+ipcMain.handle('dialog:openVideo', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win) return null
+  const result = await dialog.showOpenDialog(win, {
+    title: '영상·음원 파일 열기',
     filters: [
-      { name: '영상 파일', extensions: ['mp4', 'mov', 'avi', 'mkv'] }
+      { name: '영상·음원 파일', extensions: ['mp4', 'mov', 'avi', 'mkv', 'mp3', 'wav'] }
     ],
     properties: ['openFile']
   })
@@ -193,8 +239,14 @@ function addLog(entry: LogEntry) {
 
 // ── IPC: Workspace ────────────────────────────────────────────────────────
 
+interface SavedWork {
+  sourceName: string
+  segments: ProjectSavePayload['segments']
+}
+
 ipcMain.handle('project:create', async (_event, videoPath: string): Promise<{
   workspacePath: string
+  saved: SavedWork | null  // 이전에 저장된 구간이 있으면 채워짐
 } | { error: string }> => {
   try {
     const dir = dirname(videoPath)
@@ -215,12 +267,38 @@ ipcMain.handle('project:create', async (_event, videoPath: string): Promise<{
         createdAt: new Date().toISOString()
       }
       fs.writeFileSync(projectJsonPath, JSON.stringify(initial, null, 2), 'utf-8')
+      return { workspacePath, saved: null }
     }
 
-    return { workspacePath }
+    let saved: SavedWork | null = null
+    try {
+      const data = JSON.parse(fs.readFileSync(projectJsonPath, 'utf-8'))
+      if (Array.isArray(data.segments) && data.segments.length > 0) {
+        saved = { sourceName: basename(String(data.sourceVideo ?? videoPath)), segments: data.segments }
+      }
+    } catch { /* 읽을 수 없는 project.json은 이어서 열 수 없음 */ }
+
+    return { workspacePath, saved }
   } catch (err) {
     return { error: String(err) }
   }
+})
+
+ipcMain.handle('dialog:confirmResume', async (event, info: { sourceName: string; segmentCount: number }): Promise<
+  'resume' | 'new' | 'cancel'
+> => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win) return 'cancel'
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: `이전에 작업한 구간이 ${info.segmentCount}개 있습니다. 이어서 열까요?`,
+    detail: `저장된 작업: ${info.sourceName}\n\n새로 시작하면 구간을 편집하는 순간 이전 구간이 지워집니다.`,
+    buttons: ['이어서 열기', '새로 시작', '취소'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  })
+  return response === 0 ? 'resume' : response === 1 ? 'new' : 'cancel'
 })
 
 interface ProjectSavePayload {
@@ -454,37 +532,97 @@ interface ExportRequest {
 }
 
 let exportCancelled = false
+let exportRunning = false
+
+/**
+ * 폴더와 파일 이름을 함께 고르는 저장 창을 띄우고 출력 경로 목록을 돌려준다.
+ * 원본을 덮어쓰는 이름은 거부하고, 기존 파일과 겹치면 확인을 받는다. 취소하면 null.
+ */
+async function chooseOutputPaths(
+  win: BrowserWindow,
+  sourceVideo: string,
+  count: number,
+  ext: string
+): Promise<string[] | null> {
+  let defaultPath = suggestExportPath(sourceVideo, count, ext, fs.existsSync)
+
+  while (true) {
+    const result = await dialog.showSaveDialog(win, {
+      title: count > 1
+        ? `저장할 폴더와 이름 선택 (${count}개 파일: 이름_01, 이름_02 …)`
+        : '저장할 폴더와 이름 선택',
+      defaultPath,
+      filters: [{ name: ext.slice(1).toUpperCase(), extensions: [ext.slice(1)] }],
+      properties: ['showOverwriteConfirmation']
+    })
+    if (result.canceled || !result.filePath) return null
+
+    const chosenPath = result.filePath
+    const outputPaths = buildOutputPaths(chosenPath, count, ext)
+    defaultPath = chosenPath
+
+    if (outputPaths.some(p => isSamePath(p, sourceVideo))) {
+      await dialog.showMessageBox(win, {
+        type: 'warning',
+        message: '원본 파일과 같은 이름으로는 저장할 수 없습니다',
+        detail: '다른 이름을 입력해 주세요.'
+      })
+      continue
+    }
+
+    // 고른 이름 그대로인 파일은 저장 창이 이미 덮어쓰기를 확인했다.
+    const conflicts = outputPaths.filter(p => p !== chosenPath && fs.existsSync(p))
+    if (conflicts.length === 0) return outputPaths
+
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: `같은 이름의 파일이 ${conflicts.length}개 있습니다. 덮어쓸까요?`,
+      detail: conflicts.map(p => basename(p)).join('\n'),
+      buttons: ['다른 이름 선택', '덮어쓰기'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (response === 1) return outputPaths
+  }
+}
 
 ipcMain.handle('export:run', async (event, req: ExportRequest): Promise<{
   outputPaths: string[]
 } | { error: string }> => {
   if (!ffmpegPath) return { error: 'ffmpeg not found' }
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win) return { error: 'window not found' }
   exportCancelled = false
 
-  // 1. 출력 폴더 선택
-  const openResult = await dialog.showOpenDialog({
-    title: '저장할 폴더 선택',
-    properties: ['openDirectory']
-  })
-  if (openResult.canceled || openResult.filePaths.length === 0) return { error: 'cancelled' }
+  // 오디오 소스(mp3/wav)는 영상 컨테이너(.mp4)로 담을 수 없으므로 원본 확장자로 내보낸다.
+  const srcExt = extname(req.sourceVideo).toLowerCase()
+  const isAudio = srcExt === '.mp3' || srcExt === '.wav'
+  const outExt = isAudio ? srcExt : '.mp4'
 
-  const outputDir = openResult.filePaths[0]
-  const baseName = basename(req.sourceVideo).replace(/\.[^.]+$/, '')
-
+  exportRunning = true
   try {
+    // 1. 저장 폴더와 파일 이름 선택
+    const outputPaths = await chooseOutputPaths(win, req.sourceVideo, req.segments.length, outExt)
+    if (!outputPaths) return { error: 'cancelled' }
+
     const total = req.segments.length
     const useFastCopy = req.mode !== 'precise'  // default: fast (stream copy)
-    const outputPaths: string[] = []
 
     // 2. 각 세그먼트를 개별 파일로 직접 trim 출력
     for (let i = 0; i < total; i++) {
       const seg = req.segments[i]
-      const outputPath = join(outputDir, `${baseName}_highlight_${String(i + 1).padStart(2, '0')}.mp4`)
-      outputPaths.push(outputPath)
+      const outputPath = outputPaths[i]
 
       if (!event.sender.isDestroyed()) {
         event.sender.send('export:progress', { current: i + 1, total, phase: 'trim' })
       }
+
+      // 정밀 모드 재인코딩 코덱: 오디오는 컨테이너에 맞는 오디오 코덱, 영상은 libx264+aac.
+      const preciseArgs = isAudio
+        ? srcExt === '.wav'
+          ? ['-c:a', 'pcm_s16le']
+          : ['-c:a', 'libmp3lame', '-b:a', '192k']
+        : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-c:a', 'aac', '-b:a', '192k']
 
       const trimArgs = useFastCopy
         ? [
@@ -499,8 +637,7 @@ ipcMain.handle('export:run', async (event, req: ExportRequest): Promise<{
             '-ss', String(seg.start),
             '-i', req.sourceVideo,
             '-t', String(seg.end - seg.start),
-            '-c:v', 'libx264', '-preset', 'fast', '-crf', '18',
-            '-c:a', 'aac', '-b:a', '192k',
+            ...preciseArgs,
             '-y', outputPath
           ]
 
@@ -514,6 +651,8 @@ ipcMain.handle('export:run', async (event, req: ExportRequest): Promise<{
       return { error: 'cancelled' }
     }
     return { error: String(err) }
+  } finally {
+    exportRunning = false
   }
 })
 

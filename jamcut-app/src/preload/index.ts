@@ -6,6 +6,13 @@ contextBridge.exposeInMainWorld('jamcut', {
   openVideo: () => ipcRenderer.invoke('dialog:openVideo'),
   openProject: () => ipcRenderer.invoke('dialog:openProject'),
 
+  // Application menu (File → 새 프로젝트 시작)
+  onNewProject: (cb: () => void) => {
+    const handler = () => cb()
+    ipcRenderer.on('menu:newProject', handler)
+    return () => ipcRenderer.removeListener('menu:newProject', handler)
+  },
+
   // Waveform extraction
   extractWaveform: (videoPath: string, workspacePath?: string) =>
     ipcRenderer.invoke('waveform:extract', videoPath, workspacePath),
@@ -18,6 +25,8 @@ contextBridge.exposeInMainWorld('jamcut', {
   // Project persistence
   createProject: (videoPath: string) =>
     ipcRenderer.invoke('project:create', videoPath),
+  confirmResume: (info: { sourceName: string; segmentCount: number }) =>
+    ipcRenderer.invoke('dialog:confirmResume', info),
   saveProject: (payload: {
     workspacePath: string
     sourceVideo: string
@@ -56,12 +65,20 @@ contextBridge.exposeInMainWorld('jamcut', {
 export type JamCutAPI = {
   openVideo: () => Promise<string | null>
   openProject: () => Promise<string | null>
+  onNewProject: (cb: () => void) => () => void
   extractWaveform: (videoPath: string, workspacePath?: string) => Promise<
     { sampleRate: number; duration: number; samples: number[] } |
     { error: string }
   >
   onWaveformProgress: (cb: (pct: number) => void) => () => void
-  createProject: (videoPath: string) => Promise<{ workspacePath: string } | { error: string }>
+  createProject: (videoPath: string) => Promise<{
+    workspacePath: string
+    saved: {
+      sourceName: string
+      segments: Array<{ id: string; start: number; end: number; source: string; exportSelected: boolean }>
+    } | null
+  } | { error: string }>
+  confirmResume: (info: { sourceName: string; segmentCount: number }) => Promise<'resume' | 'new' | 'cancel'>
   saveProject: (payload: {
     workspacePath: string
     sourceVideo: string

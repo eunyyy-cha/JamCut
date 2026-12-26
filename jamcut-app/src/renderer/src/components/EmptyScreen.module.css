@@ -27,11 +27,17 @@
   justify-content: center;
 }
 
+.cards {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+}
+
 .dropzone {
-  width: 420px;
+  width: 320px;
   border: 1.5px dashed var(--bd-3);
   border-radius: var(--radius-lg);
-  padding: 52px 40px;
+  padding: 40px 32px;
   text-align: center;
   cursor: pointer;
   transition: all 0.2s;
@@ -82,6 +88,7 @@
 .formats {
   margin-top: 18px;
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
   justify-content: center;
 }
@@ -95,20 +102,70 @@
   color: var(--text-2);
 }
 
-.openProjectBtn {
-  background: none;
-  border: 1px solid var(--bd-3);
-  border-radius: var(--radius-md, 6px);
-  color: var(--text-2);
-  font-size: 12px;
-  padding: 6px 16px;
+.projectCard {
+  width: 320px;
+  border: 1.5px solid var(--bd-3);
+  border-radius: var(--radius-lg);
+  padding: 40px 32px;
+  text-align: center;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: all 0.2s;
+  position: relative;
+  overflow: hidden;
+  background: none;
+  font: inherit;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
-.openProjectBtn:hover {
+.projectCard::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 60% 50% at 50% 100%, rgba(74,124,246,0.07), transparent);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+.projectCard:hover,
+.projectCard:focus-visible {
   border-color: var(--accent);
+  background: var(--accent-dim);
+  outline: none;
+}
+
+.projectCard:hover::before,
+.projectCard:focus-visible::before {
+  opacity: 1;
+}
+
+.projectCardIcon {
+  font-size: 34px;
+  margin-bottom: 14px;
+  opacity: 0.5;
+}
+
+.projectCard h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
   color: var(--text-1);
+}
+
+.projectCard p {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.projectCardMeta {
+  margin-top: 18px;
+  display: flex;
+  gap: 7px;
+  justify-content: center;
 }
 
 .hint {

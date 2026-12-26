@@ -21,7 +21,7 @@ export default function EmptyScreen({ onOpen, onOpenProject }: Props) {
     e.preventDefault()
     setIsDragging(false)
     const file = e.dataTransfer.files[0]
-    if (file && /\.(mp4|mov|avi|mkv)$/i.test(file.name)) {
+    if (file && /\.(mp4|mov|avi|mkv|mp3|wav)$/i.test(file.name)) {
       const path = (window as any).jamcut.getFilePath(file)
       onOpen(path || undefined)
     }
@@ -38,38 +38,53 @@ export default function EmptyScreen({ onOpen, onOpenProject }: Props) {
         <span>JamCut</span>
       </div>
 
-      <div
-        className={`${styles.dropzone} ${isDragging ? styles.dragging : ''}`}
-        data-testid="video-dropzone"
-        onClick={() => onOpen()}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        <div className={styles.dropzoneIcon}>🎬</div>
-        <h2>영상 파일을 여기에 놓으세요</h2>
-        <p>mp4, mov 파일을 드래그하거나<br />클릭해서 선택하세요</p>
-        <div className={styles.formats}>
-          <span className={styles.badge}>.mp4</span>
-          <span className={styles.badge}>.mov</span>
-          <span className={styles.badge}>최대 2시간</span>
+      <div className={styles.cards}>
+        <div
+          className={`${styles.dropzone} ${isDragging ? styles.dragging : ''}`}
+          data-testid="video-dropzone"
+          onClick={() => onOpen()}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          <div className={styles.dropzoneIcon}>🎬</div>
+          <h2>영상·음원 파일을 여기에 놓으세요</h2>
+          <p>mp4, mov, mp3, wav 파일을 드래그하거나<br />클릭해서 선택하세요</p>
+          <div className={styles.formats}>
+            <span className={styles.badge}>.mp4</span>
+            <span className={styles.badge}>.mov</span>
+            <span className={styles.badge}>.mp3</span>
+            <span className={styles.badge}>.wav</span>
+            <span className={styles.badge}>최대 2시간</span>
+          </div>
         </div>
+
+        <button
+          type="button"
+          className={styles.projectCard}
+          data-testid="open-project-btn"
+          onClick={onOpenProject}
+        >
+          <div className={styles.projectCardIcon}>📁</div>
+          <h2>이전 작업을 이어서</h2>
+          <p>편집 중이던 프로젝트 폴더를<br />선택해서 그대로 이어가세요</p>
+          <div className={styles.projectCardMeta}>
+            <span className={styles.badge}>.bandcut</span>
+            <span className={styles.badge}>세그먼트 복원</span>
+          </div>
+        </button>
       </div>
 
       <input
         ref={inputRef}
         type="file"
-        accept=".mp4,.mov,.avi,.mkv"
+        accept=".mp4,.mov,.avi,.mkv,.mp3,.wav"
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0]
           if (f) onOpen()
         }}
       />
-
-      <button className={styles.openProjectBtn} data-testid="open-project-btn" onClick={onOpenProject}>
-        이전 프로젝트 열기 (.bandcut)
-      </button>
 
       <p className={styles.hint}>
         합주 영상을 열어 하이라이트 구간을 빠르게 뽑아보세요

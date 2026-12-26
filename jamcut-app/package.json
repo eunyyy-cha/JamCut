@@ -14,7 +14,42 @@
     "test:e2e:debug": "playwright test --config e2e/playwright.config.ts --debug",
     "test:e2e:report": "playwright show-report e2e-report",
     "test:e2e:build": "npm run build && npm run test:e2e",
-    "test:all": "npm run test && npm run test:e2e"
+    "test:all": "npm run test && npm run test:e2e",
+    "package:win": "electron-vite build && electron-builder --win",
+    "package:win:dir": "electron-vite build && electron-builder --win --dir"
+  },
+  "build": {
+    "appId": "com.jamcut.app",
+    "productName": "JamCut",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "resources/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "JamCut"
+    },
+    "portable": {
+      "artifactName": "JamCut-${version}-portable.exe"
+    }
   },
   "keywords": [],
   "author": "",
@@ -27,6 +62,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.2.0",
     "electron": "^41.1.0",
+    "electron-builder": "^26.8.1",
     "electron-vite": "^5.0.0",
     "typescript": "^6.0.2",
     "vite": "^7.3.1",
